@@ -105,6 +105,13 @@ func main() {
 
 		// 【面试考点1：先查缓存】先去 Redis 里找，有没有这个短码对应的长链接？
 		longUrl, err := rdb.Get(ctx, code).Result()
+
+		// 🛡️ 【防御逻辑 1】：判断是不是黑客之前访问过的“空对象”
+		if err == nil && longUrl == "NOT_FOUND"{
+			fmt.Println(">>> 拦截恶意攻击！直接从 Redis 拒绝！")
+			c.JSON(http.StatusNotFound, gin.H{"error": "短链接不存在！(已拦截)"})
+			return
+		}
 		if err == redis.Nil {
 			// 意思是：Redis 里没有找到（缓存未命中 Cache Miss）
 			fmt.Println(">>> 缓存未命中，去 MySQL 查硬盘...")
@@ -113,6 +120,11 @@ func main() {
 			result := db.Where("short_code = ?", code).First(&urlRecord)
 
 			if result.Error != nil {
+				// 🛡️ 【防御逻辑 2：缓存穿透修复】MySQL 里也没有！
+				// 赶紧把这个“不存在的码”存进 Redis，只存活 1 分钟！
+				rdb.Set(ctx,code,"NOT_FOUND",1*time.Minute)
+
+
 				c.JSON(http.StatusNotFound, gin.H{"error": "短链接不存在或已失效！"})
 				return
 			}
@@ -137,3 +149,13 @@ func main() {
 
 	r.Run(":8080")
 }
+/*
+去 Redis 查 sb999 -> 没找到（缓存未命中）。
+去 MySQL 查 sb999 -> 没找到，返回 404。
+致命漏洞来了：因为没找到，所以你没有把它存进 Redis。
+黑客的下一次请求，依然会穿过 Redis，再次重重地打在 MySQL 上！
+结果：10 万并发瞬间击穿 Redis 防线，MySQL 当场暴毙。
+
+破解之法极其简单，简直是四两拨千斤：
+如果 MySQL 里查不到，我们也把它存进 Redis！ 只不过存的不是长链接，而是一个特殊标记（比如叫 "NOT_FOUND"），并且设置一个很短的过期时间（比如 1 分钟）。
+*/
