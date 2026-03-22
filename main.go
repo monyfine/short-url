@@ -107,7 +107,7 @@ func main() {
 		longUrl, err := rdb.Get(ctx, code).Result()
 
 		// 🛡️ 【防御逻辑 1】：判断是不是黑客之前访问过的“空对象”
-		if err == nil && longUrl == "NOT_FOUND"{
+		if err == nil && longUrl == "NOT_FOUND" {
 			fmt.Println(">>> 拦截恶意攻击！直接从 Redis 拒绝！")
 			c.JSON(http.StatusNotFound, gin.H{"error": "短链接不存在！(已拦截)"})
 			return
@@ -122,8 +122,7 @@ func main() {
 			if result.Error != nil {
 				// 🛡️ 【防御逻辑 2：缓存穿透修复】MySQL 里也没有！
 				// 赶紧把这个“不存在的码”存进 Redis，只存活 1 分钟！
-				rdb.Set(ctx,code,"NOT_FOUND",1*time.Minute)
-
+				rdb.Set(ctx, code, "NOT_FOUND", 1*time.Minute)
 
 				c.JSON(http.StatusNotFound, gin.H{"error": "短链接不存在或已失效！"})
 				return
@@ -149,6 +148,7 @@ func main() {
 
 	r.Run(":8080")
 }
+
 /*
 去 Redis 查 sb999 -> 没找到（缓存未命中）。
 去 MySQL 查 sb999 -> 没找到，返回 404。
